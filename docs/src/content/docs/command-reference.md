@@ -844,7 +844,7 @@ Usage:
 
 Examples:
   icloud mail code
-  icloud mail code --from offstage --wait 2m
+  icloud mail code --from example.com --wait 2m
   icloud mail code --from github.com --since 5m --json
 
 Flags:
@@ -3191,7 +3191,7 @@ Examples:
   icloud mail search invoice
   icloud mail search --from billing@example.com --unread
   icloud mail search launch --result threads --limit 20
-  icloud mail search --from offstage --sync
+  icloud mail search --from example.com --sync
   icloud mail search invoice --remote --folder inbox
   icloud mail search invoice --remote --folder inbox --cursor rcur_…
   icloud mail search invoice --remote --all-folders --cursor rcur_…

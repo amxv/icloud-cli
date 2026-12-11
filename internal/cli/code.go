@@ -34,7 +34,7 @@ func newMailCodeCommand(state *executionState) *cobra.Command {
 			"arrives. Junk is always included because verification mail often lands there.",
 		Args: cobra.NoArgs,
 		Example: "  icloud mail code\n" +
-			"  icloud mail code --from offstage --wait 2m\n" +
+			"  icloud mail code --from example.com --wait 2m\n" +
 			"  icloud mail code --from github.com --since 5m --json",
 		Annotations: map[string]string{longRunningAnnotation: "true"},
 		RunE: func(cmd *cobra.Command, _ []string) error {

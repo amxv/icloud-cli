@@ -6,6 +6,10 @@ category: Reference
 summary: "What changed for people and agents using the CLI."
 ---
 
+## 0.3.1 — 2026-12-11
+
+- Help and reference examples for `mail code` and `mail search --sync` now use a neutral `example.com` sender.
+
 ## 0.3.0 — 2026-12-11
 
 - `mail sync` no longer fails and saves nothing when a mailbox has fallen behind. It fetches message bodies over several connections at once, commits each page as it finishes, catches up newest mail first, and keeps going until folders are current or the `--timeout` budget is nearly used. A run that stops early reports `more=true` and `stop_reason=deadline` instead of an error, and the next run continues from there.

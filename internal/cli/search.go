@@ -83,7 +83,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 		Example: "  icloud mail search invoice\n" +
 			"  icloud mail search --from billing@example.com --unread\n" +
 			"  icloud mail search launch --result threads --limit 20\n" +
-			"  icloud mail search --from offstage --sync\n" +
+			"  icloud mail search --from example.com --sync\n" +
 			"  icloud mail search invoice --remote --folder inbox\n" +
 			"  icloud mail search invoice --remote --folder inbox --cursor rcur_…\n" +
 			"  icloud mail search invoice --remote --all-folders --cursor rcur_…\n" +
