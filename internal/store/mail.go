@@ -201,10 +201,24 @@ func (repository *MailRepository) CommitInboxPage(ctx context.Context, page mail
 		if page.LastCommittedUID < previous.LastCommittedUID || page.LastScannedUID < previous.LastScannedUID {
 			return maildomain.CommitResult{}, errors.New("commit inbox page: checkpoint cannot move backwards")
 		}
+		if page.CatchUp && (page.LastCommittedUID != previous.LastCommittedUID || page.LastScannedUID != previous.LastScannedUID) {
+			return maildomain.CommitResult{}, errors.New("commit inbox page: a catch-up page cannot move the forward frontier")
+		}
+	} else if page.CatchUp {
+		return maildomain.CommitResult{}, errors.New("commit inbox page: a catch-up page requires an existing checkpoint")
 	}
 
 	timestamp := page.AttemptedAt.UTC().Format(time.RFC3339Nano)
-	ingested, err := ingestRecordsInTx(ctx, tx, page.AccountID, page.FolderID, page.UIDValidity, page.LastCommittedUID, page.Records, timestamp)
+	maxRecordUID := page.LastCommittedUID
+	if page.CatchUp {
+		maxRecordUID = 0
+		for _, record := range page.Records {
+			if record.UID <= page.LastScannedUID {
+				return maildomain.CommitResult{}, errors.New("commit inbox page: catch-up records must be above the forward frontier")
+			}
+		}
+	}
+	ingested, err := ingestRecordsInTx(ctx, tx, page.AccountID, page.FolderID, page.UIDValidity, maxRecordUID, page.Records, timestamp)
 	if err != nil {
 		return maildomain.CommitResult{}, err
 	}
@@ -581,6 +595,35 @@ LIMIT ?`, strings.TrimSpace(accountID), strings.TrimSpace(folderID), uidValidity
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("list reconciliation UIDs: %w", err)
+	}
+	return values, nil
+}
+
+// CachedUIDsAbove lists present cached UIDs above a folder's forward
+// frontier, which newest-first catch-up pages and hydration leave behind.
+func (repository *MailRepository) CachedUIDsAbove(ctx context.Context, accountID, folderID string, uidValidity, above uint32) ([]uint32, error) {
+	if uidValidity == 0 {
+		return nil, nil
+	}
+	rows, err := repository.db.QueryContext(ctx, `
+SELECT uid
+FROM message_locations
+WHERE account_id = ? AND folder_id = ? AND uid_validity = ? AND present = 1 AND uid > ?
+ORDER BY uid`, strings.TrimSpace(accountID), strings.TrimSpace(folderID), uidValidity, above)
+	if err != nil {
+		return nil, fmt.Errorf("list cached UIDs above frontier: %w", err)
+	}
+	defer rows.Close()
+	values := make([]uint32, 0)
+	for rows.Next() {
+		var uid uint32
+		if err := rows.Scan(&uid); err != nil {
+			return nil, fmt.Errorf("read cached UID: %w", err)
+		}
+		values = append(values, uid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list cached UIDs above frontier: %w", err)
 	}
 	return values, nil
 }

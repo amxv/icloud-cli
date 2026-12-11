@@ -43,6 +43,11 @@ func (commands accountCommands) MailSearch(
 		}
 		return account.Account{}, folder.Folder{}, maildomain.SearchPage{}, state.SchemaVersion(), cli.WrapAppError(cli.ErrorInternal, "cannot search synchronized mail", false, err)
 	}
+	freshness, err := localSyncFreshness(ctx, state, accountValue.ID, folderValue, commands.timeNow())
+	if err != nil {
+		return account.Account{}, folder.Folder{}, maildomain.SearchPage{}, state.SchemaVersion(), err
+	}
+	page.Freshness = freshness
 	return accountValue, folderValue, page, state.SchemaVersion(), nil
 }
 

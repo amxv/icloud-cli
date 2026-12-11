@@ -59,6 +59,27 @@ type SearchPage struct {
 	More       bool            `json:"more"`
 	NextCursor string          `json:"next_cursor,omitempty"`
 	Query      SearchQueryMeta `json:"query"`
+	Freshness  *SyncFreshness  `json:"freshness,omitempty"`
+}
+
+// SyncFreshnessThreshold is how old local data may be before a local read
+// warns that it may be missing recent mail.
+const SyncFreshnessThreshold = 10 * time.Minute
+
+// SyncFreshness describes how current the local data behind a read is.
+type SyncFreshness struct {
+	// SyncedAt is the oldest last successful sync among the folders the read
+	// covers; nil when one of them has never synced.
+	SyncedAt *time.Time       `json:"synced_at,omitempty"`
+	Stale    bool             `json:"stale"`
+	Folders  []FolderSyncTime `json:"folders,omitempty"`
+	Warning  string           `json:"warning,omitempty"`
+}
+
+type FolderSyncTime struct {
+	FolderID   string     `json:"folder_id"`
+	FolderName string     `json:"folder_name"`
+	SyncedAt   *time.Time `json:"synced_at,omitempty"`
 }
 
 type SearchRepairItem struct {

@@ -149,6 +149,7 @@ type capabilitiesData struct {
 	MailSelections         bool                 `json:"mail_selections"`
 	MailSearch             bool                 `json:"mail_search"`
 	MailRemoteSearch       bool                 `json:"mail_remote_search"`
+	MailCode               bool                 `json:"mail_code"`
 	MailHydration          bool                 `json:"mail_hydration"`
 	MailSend               bool                 `json:"mail_send"`
 	MailUnsubscribe        bool                 `json:"mail_unsubscribe"`
@@ -421,6 +422,7 @@ func newCapabilitiesCommand(state *executionState) *cobra.Command {
 				MailSelections:         true,
 				MailSearch:             true,
 				MailRemoteSearch:       true,
+				MailCode:               true,
 				MailHydration:          true,
 				MailSend:               true,
 				MailUnsubscribe:        true,
@@ -500,6 +502,7 @@ func newCapabilitiesCommand(state *executionState) *cobra.Command {
 				Field("mail_threads", data.MailThreads),
 				Field("mail_search", data.MailSearch),
 				Field("mail_remote_search", data.MailRemoteSearch),
+				Field("mail_code", data.MailCode),
 				Field("mail_hydration", data.MailHydration),
 				Field("mail_send", data.MailSend),
 				Field("mail_reply", data.MailReply),

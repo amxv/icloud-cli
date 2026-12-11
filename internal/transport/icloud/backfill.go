@@ -34,7 +34,7 @@ func (client *Client) FetchBackfillPage(ctx context.Context, auth transport.Auth
 	if err != nil {
 		return transport.BackfillPage{}, err
 	}
-	messages, err := fetchInboxMessages(ctx, session.conn, session.client, selection.UIDs, stager, session.condStore, client.config.StageTimeout)
+	messages, err := client.fetchMessageBodies(ctx, auth, request.Mailbox, session.selected.UIDValidity, session.conn, session.client, selection.UIDs, stager, session.condStore)
 	if err != nil {
 		return transport.BackfillPage{}, err
 	}

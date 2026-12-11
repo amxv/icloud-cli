@@ -46,6 +46,7 @@ type mailSearchData struct {
 	More          bool                       `json:"more,omitempty"`
 	NextCursor    string                     `json:"next_cursor,omitempty"`
 	Query         maildomain.SearchQueryMeta `json:"query"`
+	Freshness     *maildomain.SyncFreshness  `json:"freshness,omitempty"`
 	SchemaVersion int64                      `json:"schema_version"`
 }
 
@@ -73,6 +74,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 	var limit int
 	var remote bool
 	var allFolders bool
+	var syncFirst bool
 	var input jsonInputOptions
 	command := &cobra.Command{
 		Use:   "search [query]",
@@ -81,6 +83,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 		Example: "  icloud mail search invoice\n" +
 			"  icloud mail search --from billing@example.com --unread\n" +
 			"  icloud mail search launch --result threads --limit 20\n" +
+			"  icloud mail search --from offstage --sync\n" +
 			"  icloud mail search invoice --remote --folder inbox\n" +
 			"  icloud mail search invoice --remote --folder inbox --cursor rcur_…\n" +
 			"  icloud mail search invoice --remote --all-folders --cursor rcur_…\n" +
@@ -94,7 +97,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 			request := mailSearchReadJSONRequest{Query: query, Result: string(maildomain.SearchMessages), Limit: DefaultPageSize}
 			if used, err := readJSONInput(cmd, state, input, &request,
 				"folder", "from", "participant", "subject", "rfc-id", "attachment-name", "attachment-type",
-				"after", "before", "cursor", "unread", "read", "flagged", "unflagged", "vip", "blocked", "result", "remote", "all-folders", "limit"); err != nil {
+				"after", "before", "cursor", "unread", "read", "flagged", "unflagged", "vip", "blocked", "result", "remote", "all-folders", "sync", "limit"); err != nil {
 				return err
 			} else if used {
 				query = request.Query
@@ -102,6 +105,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 				resultKind = request.Result
 				remote = request.Remote
 				allFolders = request.AllFolders
+				syncFirst = request.Sync
 				limit = request.Limit
 			}
 			if err := ValidateOutputOptions(OutputOptions{JSON: jsonOutput}, OutputSupport{JSON: true}); err != nil {
@@ -120,6 +124,9 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 			}
 			if allFolders && !remote {
 				return NewAppError(ErrorUsage, "--all-folders requires --remote", false)
+			}
+			if remote && syncFirst {
+				return NewAppError(ErrorUsage, "--sync applies to local search and cannot be combined with --remote", false)
 			}
 			if remote && (flags.VIP || flags.Blocked) {
 				return NewAppError(ErrorUsage, "--vip and --blocked are local sender-preference filters and cannot be used with --remote", false)
@@ -146,6 +153,13 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 				}
 				return renderRemoteSearchSummary(renderer, accountValue.ID, page)
 			}
+			if syncFirst {
+				// Bring the searched folders current first; a sync stopped by
+				// its time budget still commits the newest mail it reached.
+				if _, _, _, _, err := state.mail.MailSyncMode(cmd.Context(), state.global.Home, state.global.Account, flags.Folder, DefaultPageSize, true); err != nil {
+					return err
+				}
+			}
 			accountValue, _, page, schemaVersion, err := state.mail.MailSearch(
 				cmd.Context(), state.global.Home, state.global.Account, flags.Folder, options,
 			)
@@ -159,7 +173,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 				}
 				return WriteJSON(state.stdout, OutputEnvelope{OK: true, Data: mailSearchData{
 					AccountID: accountValue.ID, Hits: hits, Count: len(hits), More: page.More,
-					NextCursor: page.NextCursor, Query: page.Query, SchemaVersion: schemaVersion,
+					NextCursor: page.NextCursor, Query: page.Query, Freshness: page.Freshness, SchemaVersion: schemaVersion,
 				}, Meta: EnvelopeMeta{RequestID: state.requestID}})
 			}
 			renderer := NewCompactTextRenderer(state.stdout)
@@ -175,6 +189,7 @@ func newMailSearchCommand(state *executionState) *cobra.Command {
 	command.Flags().StringVar(&resultKind, "result", string(maildomain.SearchMessages), "Result kind: messages or threads")
 	command.Flags().BoolVar(&remote, "remote", false, "Query bounded provider metadata instead of local synchronized state")
 	command.Flags().BoolVar(&allFolders, "all-folders", false, "Search every current selectable folder through bounded resumable fan-out")
+	command.Flags().BoolVar(&syncFirst, "sync", false, "Sync the searched folders (all enabled folders by default) before a local search")
 	command.Flags().IntVar(&limit, "limit", DefaultPageSize, fmt.Sprintf("Maximum hits to return (1-%d)", MaximumPageSize))
 	command.Flags().BoolVar(&jsonOutput, "json", false, "Emit one stable JSON success envelope")
 	bindReadJSONInput(command, &input)
@@ -213,8 +228,32 @@ func renderRemoteSearchSummary(renderer *CompactTextRenderer, accountID string, 
 		Field("partial", fmt.Sprintf("%t", page.Partial)),
 		Field("next_cursor", page.NextCursor),
 		Field("folders", fmt.Sprintf("%d", page.Folders)),
+		Field("folders_searched", remoteFolderCoverage(page)),
 		Field("candidate_uids", fmt.Sprintf("%d", page.CandidateUIDs)),
+		Field("note", remoteSearchNote(page)),
 	)
+}
+
+func remoteFolderCoverage(page maildomain.RemoteSearchPage) string {
+	if page.FoldersTotal == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d/%d", page.FoldersSearched, page.FoldersTotal)
+}
+
+// remoteSearchNote says plainly when a remote search stopped before covering
+// everything, so a count of zero is never mistaken for "no matches".
+func remoteSearchNote(page maildomain.RemoteSearchPage) string {
+	if page.NextCursor == "" {
+		return ""
+	}
+	if page.FoldersTotal > 0 && page.FoldersSearched < page.FoldersTotal {
+		return fmt.Sprintf("searched %d of %d folders before the time budget; continue with --cursor next_cursor", page.FoldersSearched, page.FoldersTotal)
+	}
+	if page.Partial {
+		return "stopped before scanning every candidate; continue with --cursor next_cursor"
+	}
+	return "more results; continue with --cursor next_cursor"
 }
 
 func newMailSearchRepairCommand(state *executionState) *cobra.Command {
@@ -433,7 +472,26 @@ func renderSearchSummary(renderer *CompactTextRenderer, accountID string, page m
 		Field("index", page.Query.IndexState),
 		Field("pending", page.Query.PendingCount),
 		Field("errors", page.Query.ErrorCount),
+		Field("synced", freshnessSyncedAt(page.Freshness)),
+		Field("warning", freshnessWarning(page.Freshness)),
 	)
+}
+
+func freshnessSyncedAt(freshness *maildomain.SyncFreshness) any {
+	if freshness == nil {
+		return nil
+	}
+	if freshness.SyncedAt == nil {
+		return "never"
+	}
+	return *freshness.SyncedAt
+}
+
+func freshnessWarning(freshness *maildomain.SyncFreshness) string {
+	if freshness == nil {
+		return ""
+	}
+	return freshness.Warning
 }
 
 func searchMessageParticipants(message maildomain.Message) []string {

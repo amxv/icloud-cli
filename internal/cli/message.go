@@ -233,7 +233,7 @@ func newMailMessageShowCommand(state *executionState) *cobra.Command {
 		Use:     "show <message-id>",
 		Short:   "Show bounded metadata or explicitly requested complete content",
 		Args:    exactReadArgsOrJSONInput(&input, 1),
-		Example: "  icloud mail message show msg_…\n  icloud mail message show rem_… --remote\n  icloud mail message show rem_… --remote --cache --full\n  icloud mail message show msg_… --format html --body-only\n  icloud mail message show msg_… --headers --json\n  icloud mail message show --input-json request.json --json",
+		Example: "  icloud mail message show msg_…\n  icloud mail message show rem_…\n  icloud mail message show rem_… --remote\n  icloud mail message show rem_… --remote --cache --full\n  icloud mail message show msg_… --format html --body-only\n  icloud mail message show msg_… --headers --json\n  icloud mail message show --input-json request.json --json",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			messageID := ""
 			if len(args) == 1 {
@@ -265,6 +265,11 @@ func newMailMessageShowCommand(state *executionState) *cobra.Command {
 			}
 			if cache && !remote {
 				return NewAppError(ErrorUsage, "--cache requires --remote", false)
+			}
+			if !remote && strings.HasPrefix(strings.TrimSpace(messageID), "rem_") {
+				// A rem_ reference from remote search is cached on first read
+				// and then shown like any local message.
+				remote, cache = true, true
 			}
 			if decrypt && format == maildomain.ContentRaw {
 				return NewAppError(ErrorUsage, "--decrypt cannot be combined with raw output; raw always means the exact encrypted provider message", false)
@@ -335,7 +340,11 @@ func newMailMessageShowCommand(state *executionState) *cobra.Command {
 			wroteMetadata := false
 			if !options.BodyOnly {
 				renderer := NewCompactTextRenderer(state.stdout)
-				if err := renderMessageShow(renderer, accountValue.ID, message, options.MetadataOnly); err != nil {
+				var links []string
+				if !options.MetadataOnly {
+					links = messageBodyLinks(cmd.Context(), source, maxShownLinks)
+				}
+				if err := renderMessageShow(renderer, accountValue.ID, message, options.MetadataOnly, links...); err != nil {
 					return err
 				}
 				if options.Verbose && message.Content != nil {
@@ -509,7 +518,7 @@ func effectiveMessageFormat(options OutputOptions) (maildomain.ContentFormat, er
 	return maildomain.ContentFormat(format), nil
 }
 
-func renderMessageShow(renderer *CompactTextRenderer, accountID string, message maildomain.Message, metadataOnly bool) error {
+func renderMessageShow(renderer *CompactTextRenderer, accountID string, message maildomain.Message, metadataOnly bool, links ...string) error {
 	contentKinds := make([]string, 0, 2)
 	partCount := 0
 	diagnostics := 0
@@ -588,6 +597,9 @@ func renderMessageShow(renderer *CompactTextRenderer, accountID string, message 
 	}
 	if !metadataOnly {
 		fields = append(fields, Field("excerpt", Excerpt(message.Snippet, DefaultExcerptRunes)))
+		// The excerpt cuts long URLs; list the message's links in full since
+		// they are usually what an agent needs.
+		fields = append(fields, Field("links", links))
 		if len(contentKinds) > 0 {
 			fields = append(fields, Field("hint", "use --full, --format html, --headers, or message raw"))
 		}

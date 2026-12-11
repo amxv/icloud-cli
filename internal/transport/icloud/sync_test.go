@@ -17,34 +17,58 @@ import (
 	"github.com/emersion/go-imap/v2/imapserver/imapmemserver"
 )
 
-func TestAdvanceIncrementalWindowCommitsOnlyFetchedContiguousPage(t *testing.T) {
-	selected, committed, scanned, full, err := advanceIncrementalWindow(nil, []imap.UID{21, 22, 23}, 2, 21, 256, 20)
+func TestPlanCatchUpTakesAllPendingWhenItFitsOnePage(t *testing.T) {
+	selection, err := planCatchUp([]imap.UID{21, 23, 22}, nil, 20, 20, 20, 30)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(selected, []imap.UID{21, 22}) || committed != 22 || scanned != 22 || !full {
-		t.Fatalf("selected=%v committed=%d scanned=%d full=%v", selected, committed, scanned, full)
+	if !slices.Equal(selection.UIDs, []imap.UID{21, 22, 23}) || selection.LastCommittedUID != 23 || selection.LastScannedUID != 30 || selection.MoreAvailable || selection.CatchUp {
+		t.Fatalf("selection = %+v", selection)
 	}
 }
 
-func TestAdvanceIncrementalWindowTracksEmptyGapSeparately(t *testing.T) {
-	selected, committed, scanned, full, err := advanceIncrementalWindow(nil, nil, 20, 1001, 1256, 900)
+func TestPlanCatchUpFetchesNewestPageFirstWithoutMovingFrontier(t *testing.T) {
+	selection, err := planCatchUp([]imap.UID{11, 12, 13, 14, 15}, nil, 2, 10, 10, 15)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(selected) != 0 || committed != 900 || scanned != 1256 || full {
-		t.Fatalf("selected=%v committed=%d scanned=%d full=%v", selected, committed, scanned, full)
+	if !slices.Equal(selection.UIDs, []imap.UID{14, 15}) || selection.LastCommittedUID != 10 || selection.LastScannedUID != 10 || !selection.MoreAvailable || !selection.CatchUp {
+		t.Fatalf("selection = %+v", selection)
 	}
 }
 
-func TestAdvanceIncrementalWindowRejectsOutOfRangeProviderUID(t *testing.T) {
-	if _, _, _, _, err := advanceIncrementalWindow(nil, []imap.UID{300}, 20, 1, 256, 0); err == nil {
+func TestPlanCatchUpSkipsCachedUIDsAndAdvancesPastThem(t *testing.T) {
+	selection, err := planCatchUp([]imap.UID{11, 12, 13, 14, 15}, []uint32{14, 15}, 2, 10, 10, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(selection.UIDs, []imap.UID{12, 13}) || !selection.CatchUp {
+		t.Fatalf("newest uncached page = %+v", selection)
+	}
+	selection, err = planCatchUp([]imap.UID{11, 12, 13, 14, 15}, []uint32{12, 13, 14, 15}, 2, 10, 10, 15)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(selection.UIDs, []imap.UID{11}) || selection.LastCommittedUID != 15 || selection.LastScannedUID != 15 || selection.MoreAvailable || selection.CatchUp {
+		t.Fatalf("final page = %+v", selection)
+	}
+}
+
+func TestPlanCatchUpTracksEmptyGap(t *testing.T) {
+	selection, err := planCatchUp(nil, nil, 20, 900, 1000, 1256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selection.UIDs) != 0 || selection.LastCommittedUID != 900 || selection.LastScannedUID != 1256 || selection.MoreAvailable {
+		t.Fatalf("selection = %+v", selection)
+	}
+}
+
+func TestPlanCatchUpRejectsOutOfRangeAndDuplicateProviderUIDs(t *testing.T) {
+	if _, err := planCatchUp([]imap.UID{300}, nil, 20, 0, 0, 256); err == nil {
 		t.Fatal("expected bounded-range error")
 	}
-}
-
-func TestAdvanceIncrementalWindowRejectsDuplicateProviderUID(t *testing.T) {
-	if _, _, _, _, err := advanceIncrementalWindow(nil, []imap.UID{21, 21}, 20, 21, 256, 20); err == nil {
+	if _, err := planCatchUp([]imap.UID{21, 21}, nil, 20, 20, 20, 256); err == nil {
 		t.Fatal("expected duplicate UID error")
 	}
 }

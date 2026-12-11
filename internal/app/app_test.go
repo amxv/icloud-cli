@@ -477,11 +477,11 @@ func TestCapabilitiesCompactGoldenBudget(t *testing.T) {
 	if exitCode != 0 {
 		t.Fatalf("exit code = %d, stderr = %q", exitCode, stderr)
 	}
-	want := fmt.Sprintf("capabilities\ncommand=icloud\nversion=dev\nschema=%d\naccount_mode=validated_lifecycle\ncredentials=keyring,env,file\nnetwork_validation=true\ndiagnostics=true\nmail_folders=true\nmail_folder_roles=true\nmail_identities=true\nmail_sync=true\nmail_watch=true\nmail_drafts=true\nmail_content=true\nmail_attachments=true\nmail_flags=true\ncolored_flags=unsupported\nhide_my_email_outbound=account_scoped\nmail_threads=true\nmail_search=true\nmail_remote_search=true\nmail_hydration=true\nmail_send=true\nmail_reply=true\nmail_reply_answered=true\nmail_forward=true\nprovider_forwarded_state=unsupported\nmail_junk=true\nmail_purge=true\nmail_location_mutations=true\ndefault_output=compact\njson=true\njsonl=true\ncompletion=bash,zsh,fish,powershell\nman=true\n", store.SchemaVersion)
+	want := fmt.Sprintf("capabilities\ncommand=icloud\nversion=dev\nschema=%d\naccount_mode=validated_lifecycle\ncredentials=keyring,env,file\nnetwork_validation=true\ndiagnostics=true\nmail_folders=true\nmail_folder_roles=true\nmail_identities=true\nmail_sync=true\nmail_watch=true\nmail_drafts=true\nmail_content=true\nmail_attachments=true\nmail_flags=true\ncolored_flags=unsupported\nhide_my_email_outbound=account_scoped\nmail_threads=true\nmail_search=true\nmail_remote_search=true\nmail_code=true\nmail_hydration=true\nmail_send=true\nmail_reply=true\nmail_reply_answered=true\nmail_forward=true\nprovider_forwarded_state=unsupported\nmail_junk=true\nmail_purge=true\nmail_location_mutations=true\ndefault_output=compact\njson=true\njsonl=true\ncompletion=bash,zsh,fish,powershell\nman=true\n", store.SchemaVersion)
 	if stdout != want {
 		t.Fatalf("stdout mismatch\nwant: %q\n got: %q", want, stdout)
 	}
-	if lines := strings.Count(stdout, "\n"); lines > 36 {
+	if lines := strings.Count(stdout, "\n"); lines > 37 {
 		t.Fatalf("line budget exceeded: %d", lines)
 	}
 	if len(stdout) > 820 {
@@ -1684,33 +1684,28 @@ func TestMailSyncIncrementalWorkflowAndCompactBudgets(t *testing.T) {
 	if exitCode != 0 || stderr != "" {
 		t.Fatalf("first sync code=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
 	}
-	for _, want := range []string{"fetched=2", "created=2", "last_uid=22", "more=true", "bootstrap=true"} {
+	// One sync drains the folder page by page: the bootstrap page, then the
+	// incremental page that reconciles flags on the first page's messages.
+	for _, want := range []string{"fetched=3", "created=3", "reconciled=2", "state_changes=2", "last_uid=23", "more=false", "bootstrap=true", "pages=2"} {
 		if !strings.Contains(stdout, want) {
 			t.Fatalf("first sync missing %q: %s", want, stdout)
 		}
 	}
-	if strings.Count(stdout, "\n") != 11 || len(stdout) > 520 {
+	if strings.Count(stdout, "\n") != 12 || len(stdout) > 560 {
 		t.Fatalf("sync budget lines=%d bytes=%d output=%q", strings.Count(stdout, "\n"), len(stdout), stdout)
 	}
 
 	exitCode, stdout, stderr = runWithAccountCommands(t, commands, "", "--home", home, "mail", "inbox", "--limit", "2")
-	if exitCode != 0 || stderr != "" || compactBlockCount(stdout, "message") != 2 || !compactContainsAll(stdout, "inbox\n", "count=2", "more=false") {
+	if exitCode != 0 || stderr != "" || compactBlockCount(stdout, "message") != 2 || !compactContainsAll(stdout, "inbox\n", "count=2", "more=true") {
 		t.Fatalf("inbox code=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
 	}
-	if !compactContainsAll(stdout, "unread=true", "flagged=true") || strings.Contains(stdout, "hidden-bcc") || strings.Count(stdout, "\n") > 24 || len(stdout) > 1400 {
+	if strings.Contains(stdout, "hidden-bcc") || strings.Count(stdout, "\n") > 24 || len(stdout) > 1400 {
 		t.Fatalf("inbox compact privacy/budget failure: %q", stdout)
 	}
 
 	exitCode, stdout, stderr = runWithAccountCommands(t, commands, "", "--home", home, "mail", "sync", "status")
-	if exitCode != 0 || stderr != "" || !compactContainsAll(stdout, "state=idle", "committed=22", "scanned=22", "more=true") {
+	if exitCode != 0 || stderr != "" || !compactContainsAll(stdout, "state=idle", "committed=23", "scanned=23", "more=false") {
 		t.Fatalf("status code=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
-	}
-
-	exitCode, stdout, stderr = runWithAccountCommands(t, commands, "", "--home", home, "mail", "sync", "--limit", "2")
-	if exitCode != 0 || stderr != "" || !strings.Contains(stdout, "fetched=1") || !strings.Contains(stdout, "created=1") ||
-		!strings.Contains(stdout, "reconciled=2") || !strings.Contains(stdout, "state_changes=2") ||
-		!strings.Contains(stdout, "last_uid=23") || strings.Contains(stdout, "more=true") {
-		t.Fatalf("second sync code=%d stdout=%q stderr=%q", exitCode, stdout, stderr)
 	}
 	if len(mailClient.requests) != 2 || !mailClient.requests[0].Bootstrap || mailClient.requests[0].ExpectedUIDValidity != 0 ||
 		mailClient.requests[1].Bootstrap || mailClient.requests[1].ExpectedUIDValidity != 100 || mailClient.requests[1].LastCommittedUID != 22 ||
@@ -1767,7 +1762,7 @@ func TestMailSearchWorkflowFiltersCursorsAndRepair(t *testing.T) {
 		t.Fatalf("compact search code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	if strings.Contains(stdout, "query=") || strings.Contains(stdout, "hidden-search-bcc") || strings.Contains(stdout, "synthetic-mail-search-secret") ||
-		strings.Count(stdout, "\n") > 18 || len(stdout) > 1100 {
+		strings.Count(stdout, "\n") > 19 || len(stdout) > 1140 {
 		t.Fatalf("compact search privacy/budget failure: %q", stdout)
 	}
 
@@ -1831,7 +1826,7 @@ func TestMailSearchWorkflowFiltersCursorsAndRepair(t *testing.T) {
 		!compactContainsAll(stdout, `subject="Résumé invoice"`, "match=body", "inbox\n", "count=1", "more=false") {
 		t.Fatalf("filtered inbox code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if strings.Count(stdout, "\n") > 18 || len(stdout) > 1100 {
+	if strings.Count(stdout, "\n") > 19 || len(stdout) > 1140 {
 		t.Fatalf("filtered inbox compact budget: lines=%d bytes=%d output=%q", strings.Count(stdout, "\n"), len(stdout), stdout)
 	}
 	code, stdout, stderr = runWithAccountCommands(t, commands, "", "--home", home, "mail", "latest", "--query", "beta")
@@ -1839,7 +1834,7 @@ func TestMailSearchWorkflowFiltersCursorsAndRepair(t *testing.T) {
 		!compactContainsAll(stdout, "kind=thread", `subject="Launch note"`, "match=body", "threads\n", "count=1") {
 		t.Fatalf("filtered latest code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if strings.Count(stdout, "\n") > 18 || len(stdout) > 1100 {
+	if strings.Count(stdout, "\n") > 19 || len(stdout) > 1140 {
 		t.Fatalf("filtered latest compact budget: lines=%d bytes=%d output=%q", strings.Count(stdout, "\n"), len(stdout), stdout)
 	}
 

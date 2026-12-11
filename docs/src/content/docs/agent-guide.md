@@ -52,11 +52,23 @@ If the task specifically asks for the freshest possible provider search, use:
 icloud mail search invoice --remote
 ```
 
-A remote `rem_…` result is a discovery reference. Cache it before using it as a durable local object:
+Local search reports `synced=` and a `warning=` when its data is out of date; `--sync` syncs before searching.
+
+A remote `rem_…` result is a discovery reference. `message show` caches it on first read and prints its stable `msg_…` ID:
 
 ```bash
-icloud mail message show rem_… --remote --cache --full
+icloud mail message show rem_… --full
 ```
+
+## Sign-in codes and verification links
+
+For the common "fetch the code that was just sent" task, use one command instead of sync and search:
+
+```bash
+icloud mail code --from example.com --wait 2m
+```
+
+It checks Inbox and Junk on the server and prints the code or link. Add `--json` for fields such as `code`, `link`, `message_id`, and `received_at`.
 
 ## Expand content only when needed
 

@@ -258,6 +258,10 @@ type RemoteSearchPage struct {
 	Folders       int               `json:"folders"`
 	CandidateUIDs int               `json:"candidate_uids"`
 	NextCursor    string            `json:"next_cursor,omitempty"`
+	// FoldersSearched and FoldersTotal report all-folder coverage: how many
+	// folders have been searched at least once across this cursor chain.
+	FoldersSearched int `json:"folders_searched,omitempty"`
+	FoldersTotal    int `json:"folders_total,omitempty"`
 }
 
 type HydratePage struct {

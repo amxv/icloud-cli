@@ -359,9 +359,12 @@ type CommitPage struct {
 	LastCommittedUID uint32
 	LastScannedUID   uint32
 	MoreAvailable    bool
-	AttemptedAt      time.Time
-	Records          []IngestRecord
-	Reconciled       []ReconcileRecord
+	// CatchUp commits newest-first records above the forward frontier without
+	// moving it; the frontier must equal the stored checkpoint.
+	CatchUp     bool
+	AttemptedAt time.Time
+	Records     []IngestRecord
+	Reconciled  []ReconcileRecord
 }
 
 type CommitResult struct {
@@ -392,7 +395,13 @@ type SyncSummary struct {
 	CompletedAt       time.Time                 `json:"completed_at"`
 	Checkpoint        Checkpoint                `json:"checkpoint"`
 	OutboundReconcile *OutboundReconcileSummary `json:"outbound_reconcile,omitempty"`
-	ChangedMessageIDs []string                  `json:"-"`
+	// Pages counts the committed pages folded into this summary.
+	Pages int `json:"pages,omitempty"`
+	// StopReason says why a multi-page folder sync stopped before the folder
+	// was current, for example "deadline" when the command's time budget ran
+	// out. Committed pages are kept and the next sync resumes from them.
+	StopReason        DrainStopReason `json:"stop_reason,omitempty"`
+	ChangedMessageIDs []string        `json:"-"`
 }
 
 type DrainStopReason string

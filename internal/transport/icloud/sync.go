@@ -88,7 +88,7 @@ func (client *Client) FetchInboxPage(ctx context.Context, auth transport.AuthReq
 	if err != nil {
 		return transport.InboxPage{}, err
 	}
-	messages, err := fetchInboxMessages(ctx, tlsConn, imapClient, selection.UIDs, stager, condStore, client.config.StageTimeout)
+	messages, err := client.fetchMessageBodies(ctx, auth, mailbox, selected.UIDValidity, tlsConn, imapClient, selection.UIDs, stager, condStore)
 	if err != nil {
 		return transport.InboxPage{}, err
 	}
@@ -114,6 +114,7 @@ func (client *Client) FetchInboxPage(ctx context.Context, auth transport.AuthReq
 		LastCommittedUID: selection.LastCommittedUID,
 		LastScannedUID:   selection.LastScannedUID,
 		MoreAvailable:    selection.MoreAvailable,
+		CatchUp:          selection.CatchUp,
 		Bootstrap:        request.Bootstrap,
 		Messages:         messages,
 		LocationStates:   locationStates,
@@ -125,6 +126,7 @@ type inboxUIDSelection struct {
 	LastCommittedUID uint32
 	LastScannedUID   uint32
 	MoreAvailable    bool
+	CatchUp          bool
 }
 
 func selectInboxUIDs(ctx context.Context, conn net.Conn, client *imapclient.Client, selected *imap.SelectData, request transport.InboxFetchRequest, timeout time.Duration) (inboxUIDSelection, error) {
@@ -144,66 +146,66 @@ func selectInboxUIDs(ctx context.Context, conn net.Conn, client *imapclient.Clie
 	if remoteTail <= lastScanned {
 		return inboxUIDSelection{LastCommittedUID: lastCommitted, LastScannedUID: lastScanned}, nil
 	}
-
-	cursor := lastScanned + 1
-	selectedUIDs := make([]imap.UID, 0, request.Limit)
-	windows := 0
-	for cursor <= remoteTail && len(selectedUIDs) < request.Limit && windows < maxUIDScanWindows {
-		end := cursor + incrementalUIDWindow - 1
-		if end < cursor || end > remoteTail {
-			end = remoteTail
-		}
-		uidSet := imap.UIDSet{}
-		uidSet.AddRange(imap.UID(cursor), imap.UID(end))
-		result, err := runValueWithDeadline(ctx, conn, timeout, func() (*imap.SearchData, error) {
-			return client.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{uidSet}}, nil).Wait()
-		})
-		if err != nil {
-			return inboxUIDSelection{}, classifyFailure(transport.StageIMAPSearch, err)
-		}
-		uids := result.AllUIDs()
-		sort.Slice(uids, func(i, j int) bool { return uids[i] < uids[j] })
-		var full bool
-		selectedUIDs, lastCommitted, lastScanned, full, err = advanceIncrementalWindow(selectedUIDs, uids, request.Limit, cursor, end, lastCommitted)
-		if err != nil {
-			return inboxUIDSelection{}, transport.NewFailure(transport.StageIMAPSearch, transport.FailureUnavailable, false, err)
-		}
-		if full {
-			break
-		}
-		cursor = end + 1
-		windows++
+	uidSet := imap.UIDSet{}
+	uidSet.AddRange(imap.UID(lastScanned+1), imap.UID(remoteTail))
+	result, err := runValueWithDeadline(ctx, conn, timeout, func() (*imap.SearchData, error) {
+		return client.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{uidSet}}, nil).Wait()
+	})
+	if err != nil {
+		return inboxUIDSelection{}, classifyFailure(transport.StageIMAPSearch, err)
 	}
-	return inboxUIDSelection{
-		UIDs:             selectedUIDs,
-		LastCommittedUID: lastCommitted,
-		LastScannedUID:   lastScanned,
-		MoreAvailable:    lastScanned < remoteTail,
-	}, nil
+	selection, err := planCatchUp(result.AllUIDs(), request.SkipUIDs, request.Limit, lastCommitted, lastScanned, remoteTail)
+	if err != nil {
+		return inboxUIDSelection{}, transport.NewFailure(transport.StageIMAPSearch, transport.FailureUnavailable, false, err)
+	}
+	return selection, nil
 }
 
-func advanceIncrementalWindow(selected, discovered []imap.UID, limit int, start, end, lastCommitted uint32) ([]imap.UID, uint32, uint32, bool, error) {
-	if limit < 1 || start == 0 || end < start {
-		return nil, lastCommitted, 0, false, errors.New("invalid bounded UID window")
+// planCatchUp chooses the next page above the forward frontier. When more
+// than one page of uncached mail is waiting, it takes the newest page and
+// leaves the frontier where it is, so recent mail lands first and the gap
+// fills newest-to-oldest on later pages. Once the rest fits in one page it
+// takes all of it and moves the frontier to the scanned tail. UIDs in skip
+// are already cached above the frontier and are never fetched again.
+func planCatchUp(discovered []imap.UID, skip []uint32, limit int, lastCommitted, lastScanned, tail uint32) (inboxUIDSelection, error) {
+	if limit < 1 || tail <= lastScanned {
+		return inboxUIDSelection{}, errors.New("invalid catch-up window")
 	}
-	result := append([]imap.UID(nil), selected...)
-	var previous uint32
-	for _, uid := range discovered {
+	uids := append([]imap.UID(nil), discovered...)
+	sort.Slice(uids, func(i, j int) bool { return uids[i] < uids[j] })
+	cached := make(map[uint32]struct{}, len(skip))
+	for _, uid := range skip {
+		cached[uid] = struct{}{}
+	}
+	pending := make([]imap.UID, 0, len(uids))
+	var previous, highest uint32
+	for _, uid := range uids {
 		numeric := uint32(uid)
-		if numeric < start || numeric > end {
-			return nil, lastCommitted, 0, false, errors.New("provider returned a UID outside the requested bounded range")
+		if numeric <= lastScanned || numeric > tail {
+			return inboxUIDSelection{}, errors.New("provider returned a UID outside the requested bounded range")
 		}
 		if previous != 0 && numeric <= previous {
-			return nil, lastCommitted, 0, false, errors.New("provider returned duplicate or unsorted UIDs")
+			return inboxUIDSelection{}, errors.New("provider returned duplicate or unsorted UIDs")
 		}
-		previous = numeric
-		result = append(result, uid)
-		lastCommitted = numeric
-		if len(result) == limit {
-			return result, lastCommitted, numeric, true, nil
+		previous, highest = numeric, numeric
+		if _, ok := cached[numeric]; ok {
+			continue
 		}
+		pending = append(pending, uid)
 	}
-	return result, lastCommitted, end, false, nil
+	if len(pending) > limit {
+		return inboxUIDSelection{
+			UIDs:             pending[len(pending)-limit:],
+			LastCommittedUID: lastCommitted,
+			LastScannedUID:   lastScanned,
+			MoreAvailable:    true,
+			CatchUp:          true,
+		}, nil
+	}
+	if highest > lastCommitted {
+		lastCommitted = highest
+	}
+	return inboxUIDSelection{UIDs: pending, LastCommittedUID: lastCommitted, LastScannedUID: tail}, nil
 }
 
 func selectBootstrapUIDs(ctx context.Context, conn net.Conn, client *imapclient.Client, selected *imap.SelectData, limit int, timeout time.Duration) (inboxUIDSelection, error) {
@@ -248,7 +250,7 @@ func fetchInboxMessages(ctx context.Context, conn net.Conn, client *imapclient.C
 	}
 	uidSet := imap.UIDSetNum(uids...)
 	section := &imap.FetchItemBodySection{Peek: true}
-	messages, err := runValueWithDeadline(ctx, conn, timeout, func() ([]transport.FetchedMessage, error) {
+	messages, err := runValueWithIdleDeadline(ctx, conn, timeout, func(progress func()) ([]transport.FetchedMessage, error) {
 		var fetched []transport.FetchedMessage
 		completed := false
 		defer func() {
@@ -299,7 +301,7 @@ func fetchInboxMessages(ctx context.Context, conn net.Conn, client *imapclient.C
 						_ = message.Raw.Abort()
 						return nil, closeCommand(errors.New("provider returned duplicate raw message data"))
 					}
-					staged, err := stager.Stage(ctx, value.Literal, message.RFC822Size)
+					staged, err := stager.Stage(ctx, progressReader{reader: value.Literal, progress: progress}, message.RFC822Size)
 					if err != nil {
 						return nil, closeCommand(err)
 					}
@@ -313,6 +315,7 @@ func fetchInboxMessages(ctx context.Context, conn net.Conn, client *imapclient.C
 				return nil, closeCommand(errors.New("provider omitted required UID or raw message data"))
 			}
 			fetched = append(fetched, message)
+			progress()
 		}
 		if err := closeCommand(nil); err != nil {
 			return nil, err

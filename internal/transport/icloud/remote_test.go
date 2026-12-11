@@ -384,7 +384,7 @@ func TestNormalizeRemoteSnippetDecodesMultipartPreview(t *testing.T) {
 		"Synthetic remote preview with mango-orbit-2048 and caf=C3=A9.",
 		"----fixture-boundary--",
 	}, "\r\n")
-	got := normalizeRemoteSnippet([]byte(value))
+	got := normalizeRemoteSnippet([]byte("Content-Type: multipart/alternative; boundary=\"--fixture-boundary\"\r\n\r\n"), []byte(value))
 	if !strings.Contains(got, "mango-orbit-2048") || !strings.Contains(got, "café") || strings.Contains(got, "Content-Type") || strings.Contains(got, "boundary") {
 		t.Fatalf("decoded remote snippet = %q", got)
 	}
@@ -392,9 +392,19 @@ func TestNormalizeRemoteSnippetDecodesMultipartPreview(t *testing.T) {
 
 func TestNormalizeRemoteSnippetKeepsPlainTextStartingWithColonLabel(t *testing.T) {
 	value := "Note: this is ordinary message text.\r\n\r\nSecond paragraph."
-	got := normalizeRemoteSnippet([]byte(value))
+	got := normalizeRemoteSnippet(nil, []byte(value))
 	if got != "Note: this is ordinary message text. Second paragraph." {
 		t.Fatalf("plain remote snippet = %q", got)
+	}
+}
+
+func TestNormalizeRemoteSnippetDecodesSinglePartQuotedPrintableFromTopLevelHeaders(t *testing.T) {
+	header := "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n"
+	// A 4 KiB partial fetch can stop mid-escape; the decoded prefix is kept.
+	body := "Verify: https://example.test/verify#token=3Dabc=\r\ndef and more =E2=80=94 done =3"
+	got := normalizeRemoteSnippet([]byte(header), []byte(body))
+	if !strings.Contains(got, "https://example.test/verify#token=abcdef") || !strings.Contains(got, "—") || strings.Contains(got, "=3D") {
+		t.Fatalf("single-part quoted-printable snippet = %q", got)
 	}
 }
 

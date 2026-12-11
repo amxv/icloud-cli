@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,9 +28,13 @@ type fakeRemoteClient struct {
 	rawByUID             map[uint32]string
 	uidValidity          uint32
 	uidValidityByMailbox map[string]uint32
+	// mu serializes calls: all-folder search queries folders concurrently.
+	mu sync.Mutex
 }
 
 func (client *fakeRemoteClient) SearchRemote(_ context.Context, _ transport.AuthRequest, request transport.RemoteSearchRequest) (transport.RemoteSearchPage, error) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
 	client.searchRequests = append(client.searchRequests, request)
 	uidValidity := client.uidValidity
 	if value := client.uidValidityByMailbox[request.Mailbox]; value != 0 {
@@ -76,6 +81,8 @@ func (client *fakeRemoteClient) SearchRemote(_ context.Context, _ transport.Auth
 }
 
 func (client *fakeRemoteClient) FetchRemoteSummary(_ context.Context, _ transport.AuthRequest, request transport.RemoteFetchRequest) (transport.RemoteSummaryResult, error) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
 	client.summaryRequests = append(client.summaryRequests, request)
 	uidValidity := client.uidValidity
 	if value := client.uidValidityByMailbox[request.Mailbox]; value != 0 {

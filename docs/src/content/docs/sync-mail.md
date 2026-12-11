@@ -23,9 +23,21 @@ icloud mail sync
 
 Inbox and Sent are the normal starting folders. Additional folders can be enabled from the [Folders](/docs/folders) guide.
 
-## Bring Inbox fully current
+## Catching up after a gap
 
-One sync invocation is intentionally bounded. If the output says more current mail remains, you can let the CLI continue through bounded pages:
+`mail sync` keeps fetching pages until each folder is current or the command's `--timeout` (30 seconds by default) is nearly used up. Every finished page is saved straight away, so a run that stops early keeps its progress and the next run continues from there.
+
+When a folder is far behind, sync fetches the **newest** mail first and then fills the gap back toward where it left off. Recent mail, such as a verification email that just arrived, is available after the first page instead of after the whole backlog.
+
+If a run stops before a folder is current, the output says `more=true` with `stop_reason=deadline`. Run it again, or give it more time:
+
+```bash
+icloud mail sync --timeout 2m
+```
+
+## Bring Inbox fully current with explicit limits
+
+To keep going until a folder is current, with explicit ceilings instead of a time budget:
 
 ```bash
 icloud mail sync --folder inbox --until-current

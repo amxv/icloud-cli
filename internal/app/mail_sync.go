@@ -91,7 +91,7 @@ func (commands accountCommands) mailSync(ctx context.Context, home, accountSelec
 	var firstFailure *cli.AppError
 	var stopErr error
 	processFolder := func(index int, folderValue folder.Folder) bool {
-		summary, usedUsername, syncErr := commands.syncMailbox(
+		summary, usedUsername, syncErr := commands.syncFolderWithinBudget(
 			ctx, state, paths, accountValue, password, folderValue, limit,
 		)
 		if syncErr != nil {
@@ -233,11 +233,17 @@ func (commands accountCommands) syncMailbox(
 	if checkpoint.State == maildomain.CheckpointRepairRequired {
 		return maildomain.SyncSummary{}, "", cli.WrapAppError(cli.ErrorConflict, "folder identity changed at iCloud; run mail sync repair before continuing", false, maildomain.ErrRepairRequired)
 	}
-	var reconcileUIDs []uint32
+	var reconcileUIDs, skipUIDs []uint32
 	if checkpoint.UIDValidity != 0 {
 		reconcileUIDs, err = state.Mail().ReconcileUIDs(ctx, accountValue.ID, folderValue.ID, checkpoint.UIDValidity, 100)
 		if err != nil {
 			return maildomain.SyncSummary{}, "", cli.WrapAppError(cli.ErrorInternal, "cannot select bounded folder locations for state reconciliation", false, err)
+		}
+		if checkpoint.BootstrapComplete {
+			skipUIDs, err = state.Mail().CachedUIDsAbove(ctx, accountValue.ID, folderValue.ID, checkpoint.UIDValidity, max(checkpoint.LastScannedUID, checkpoint.LastCommittedUID))
+			if err != nil {
+				return maildomain.SyncSummary{}, "", cli.WrapAppError(cli.ErrorInternal, "cannot list messages already cached above the synchronization frontier", false, err)
+			}
 		}
 	}
 	checkpointID := checkpoint.ID
@@ -272,6 +278,7 @@ func (commands accountCommands) syncMailbox(
 			TailOnlyBootstrap:   !checkpoint.BootstrapComplete && semanticKind == folder.KindSent,
 			Limit:               limit,
 			ReconcileUIDs:       reconcileUIDs,
+			SkipUIDs:            skipUIDs,
 		}, stager)
 		if lastErr == nil {
 			usedUsername = username
@@ -331,7 +338,7 @@ func (commands accountCommands) syncMailbox(
 		CheckpointID: checkpointID, AccountID: accountValue.ID, FolderID: folderValue.ID,
 		UIDValidity: page.UIDValidity, Bootstrap: page.Bootstrap,
 		LastCommittedUID: page.LastCommittedUID, LastScannedUID: page.LastScannedUID,
-		MoreAvailable: page.MoreAvailable, AttemptedAt: attemptedAt,
+		MoreAvailable: page.MoreAvailable, CatchUp: page.CatchUp, AttemptedAt: attemptedAt,
 		Records: records, Reconciled: reconciled,
 	})
 	if err != nil {

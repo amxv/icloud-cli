@@ -99,6 +99,7 @@ func newMailCommand(state *executionState) *cobra.Command {
 	command.AddCommand(newMailMessagesCommand(state))
 	command.AddCommand(newMailInboxCommand(state))
 	command.AddCommand(newMailSearchCommand(state))
+	command.AddCommand(newMailCodeCommand(state))
 	command.AddCommand(newMailSendersCommand(state))
 	command.AddCommand(newMailSignaturesCommand(state))
 	command.AddCommand(newMailSMIMECommand(state))

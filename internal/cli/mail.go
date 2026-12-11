@@ -368,6 +368,7 @@ func newMailSyncCommand(state *executionState) *cobra.Command {
 				renderer := NewCompactTextRenderer(state.stdout)
 				for _, outcome := range outcomes {
 					if err := renderer.Record("mail-hydrate", outcome.MessageID,
+						Field("message_id", outcome.MessageID),
 						Field("location_id", outcome.LocationID),
 						Field("status", hydrateOutcomeStatus(outcome)),
 					); err != nil {
@@ -427,6 +428,8 @@ func newMailSyncCommand(state *executionState) *cobra.Command {
 					Field("last_uid", summary.LastUID),
 					Field("more", fmt.Sprintf("%t", summary.MoreAvailable)),
 					Field("bootstrap", fmt.Sprintf("%t", summary.Bootstrap)),
+					Field("pages", syncPagesValue(summary.Pages)),
+					Field("stop_reason", string(summary.StopReason)),
 					Field("outbound_confirmed", outboundReconcileValue(summary.OutboundReconcile, "confirmed")),
 					Field("outbound_resolved_unknown", outboundReconcileValue(summary.OutboundReconcile, "resolved_unknown")),
 					Field("outbound_ambiguous", outboundReconcileValue(summary.OutboundReconcile, "ambiguous")),
@@ -611,6 +614,13 @@ func renderSyncDrainJSONL(state *executionState, accountID string, drain maildom
 	return markJSONLHandled(operationErr)
 }
 
+func syncPagesValue(pages int) int {
+	if pages > 1 {
+		return pages
+	}
+	return 0
+}
+
 func renderSyncSummaryCompact(renderer *CompactTextRenderer, summary maildomain.SyncSummary) error {
 	return renderer.Record("mail-sync", summary.FolderID,
 		Field("account", summary.AccountID), Field("folder", summary.FolderName),
@@ -618,6 +628,7 @@ func renderSyncSummaryCompact(renderer *CompactTextRenderer, summary maildomain.
 		Field("reconciled", summary.Reconciled), Field("state_changes", summary.StateChanges),
 		Field("identity_merges", summary.IdentityMerges), Field("dedupe_conflicts", summary.DedupeConflicts),
 		Field("last_uid", summary.LastUID), Field("more", summary.MoreAvailable), Field("bootstrap", summary.Bootstrap),
+		Field("pages", syncPagesValue(summary.Pages)), Field("stop_reason", string(summary.StopReason)),
 		Field("outbound_confirmed", outboundReconcileValue(summary.OutboundReconcile, "confirmed")),
 		Field("outbound_resolved_unknown", outboundReconcileValue(summary.OutboundReconcile, "resolved_unknown")),
 		Field("outbound_ambiguous", outboundReconcileValue(summary.OutboundReconcile, "ambiguous")),

@@ -113,6 +113,9 @@ func newMailSelectionCreateCommand(state *executionState) *cobra.Command {
 					if jsonRequest.Search.Remote || jsonRequest.Search.AllFolders {
 						return NewAppError(ErrorUsage, "MailSelection supports current local search pages only", false)
 					}
+					if jsonRequest.Search.Sync {
+						return NewAppError(ErrorUsage, "MailSelection freezes current local results and does not sync; run icloud mail sync first", false)
+					}
 					kind := maildomain.SearchResultKind(strings.ToLower(strings.TrimSpace(jsonRequest.Search.Result)))
 					if kind == "" {
 						kind = maildomain.SearchMessages

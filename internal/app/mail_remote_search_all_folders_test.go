@@ -120,11 +120,13 @@ func TestAllFolderRemoteSearchTraversesArbitraryFoldersInGlobalOrder(t *testing.
 			t.Fatalf("page %d exceeded bounded provider work: searches=%d summaries=%d candidates=%d", pageNumber, searchCalls, summaryCalls, page.Data.CandidateUIDs)
 		}
 		if pageNumber == 0 {
-			if page.Data.Count != 0 || !page.Data.Partial || page.Data.NextCursor == "" || searchCalls != maxRemoteProviderCallsPerInvocation {
-				t.Fatalf("first inventory page=%+v search_calls=%d", page.Data, searchCalls)
+			// The first invocation searches every folder (in parallel) within
+			// its time budget and returns a full page of merged hits.
+			if page.Data.Count != 3 || !page.Data.More || page.Data.NextCursor == "" || searchCalls < 12 {
+				t.Fatalf("first page=%+v search_calls=%d", page.Data, searchCalls)
 			}
 			decoded, err := maildomain.DecodeRemoteSearchCursor(page.Data.NextCursor)
-			if err != nil || decoded.Version != 2 || !decoded.AllFolders || decoded.FolderCount != 12 || len(decoded.Folders) != maxRemoteProviderCallsPerInvocation || decoded.InventoryComplete || decoded.FolderAfterID == "" {
+			if err != nil || decoded.Version != 2 || !decoded.AllFolders || decoded.FolderCount != 12 || len(decoded.Folders) != 12 || !decoded.InventoryComplete {
 				t.Fatalf("first multi-folder cursor=%+v err=%v", decoded, err)
 			}
 		}
@@ -142,8 +144,8 @@ func TestAllFolderRemoteSearchTraversesArbitraryFoldersInGlobalOrder(t *testing.
 			}
 			break
 		}
-		if !page.Data.More && !page.Data.Partial {
-			t.Fatalf("page %d has continuation without more/partial: %+v", pageNumber, page.Data)
+		if !page.Data.More {
+			t.Fatalf("page %d has a continuation cursor without more=true: %+v", pageNumber, page.Data)
 		}
 	}
 	if cursor != "" {

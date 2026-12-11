@@ -598,6 +598,7 @@ Examples:
 Available Commands:
   archive     Move eligible non-Sent locations to the semantic Archive folder
   attachments List and safely export decoded local attachments
+  code        Print the newest sign-in code or verification link from Inbox or Junk
   copy        Copy exact current message locations
   delete      Permanently delete exact current provider locations
   draft       Compose, synchronize, inspect, send, and delete iCloud-backed drafts
@@ -822,6 +823,37 @@ Flags:
   -h, --help                help for save-all
       --input-json string   Read one strict JSON write request from a file, or - for stdin; cannot be mixed with equivalent write flags or positional write arguments
       --json                Emit one stable JSON success envelope
+
+Global Flags:
+      --account string      Select an account by name, email, or stable ID
+      --home string         Override the iCloud application data directory (otherwise ICLOUD_HOME or the platform default)
+      --no-input            Never prompt for interactive input
+      --request-id string   Attach a stable request ID to structured output
+      --timeout duration    Maximum normal command duration; watch applies it per provider/sync attempt (default 30s)
+```
+
+## `icloud mail code`
+
+```text
+Search Inbox and Junk directly on iCloud (no sync needed) for the newest message since --since that
+contains a sign-in code or verification link, and print just that. With --wait, keep checking until one
+arrives. Junk is always included because verification mail often lands there.
+
+Usage:
+  icloud mail code [flags]
+
+Examples:
+  icloud mail code
+  icloud mail code --from offstage --wait 2m
+  icloud mail code --from github.com --since 5m --json
+
+Flags:
+      --from string      Only messages whose From or Reply-To contains this text
+  -h, --help             help for code
+      --json             Emit one stable JSON success envelope
+      --since duration   How far back to look, for example 10m or 1h (default 15m0s)
+      --subject string   Only messages whose subject contains this text
+      --wait duration    Keep checking for up to this long when nothing matches yet, for example 2m
 
 Global Flags:
       --account string      Select an account by name, email, or stable ID
@@ -2479,6 +2511,7 @@ Usage:
 
 Examples:
   icloud mail message show msg_…
+  icloud mail message show rem_…
   icloud mail message show rem_… --remote
   icloud mail message show rem_… --remote --cache --full
   icloud mail message show msg_… --format html --body-only
@@ -3158,6 +3191,7 @@ Examples:
   icloud mail search invoice
   icloud mail search --from billing@example.com --unread
   icloud mail search launch --result threads --limit 20
+  icloud mail search --from offstage --sync
   icloud mail search invoice --remote --folder inbox
   icloud mail search invoice --remote --folder inbox --cursor rcur_…
   icloud mail search invoice --remote --all-folders --cursor rcur_…
@@ -3188,6 +3222,7 @@ Flags:
       --result string            Result kind: messages or threads (default "messages")
       --rfc-id string            Match one RFC Message-ID
       --subject string           Restrict subject text
+      --sync                     Sync the searched folders (all enabled folders by default) before a local search
       --unflagged                Include only messages without a flagged eligible location
       --unread                   Include only messages with an unread eligible location
       --vip                      Include only messages from exact local VIP sender addresses

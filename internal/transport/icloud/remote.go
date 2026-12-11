@@ -398,10 +398,17 @@ func fetchRemoteSummaries(ctx context.Context, conn net.Conn, client *imapclient
 		Peek:      true,
 		Partial:   &imap.SectionPartial{Offset: 0, Size: int64(remoteSnippetBytes)},
 	}
+	// A single-part message declares its body encoding in the top-level
+	// headers, which BODY[TEXT] does not include.
+	headerSection := &imap.FetchItemBodySection{
+		Specifier:    imap.PartSpecifierHeader,
+		HeaderFields: []string{"Content-Type", "Content-Transfer-Encoding"},
+		Peek:         true,
+	}
 	buffers, err := runValueWithDeadline(ctx, conn, timeout, func() ([]*imapclient.FetchMessageBuffer, error) {
 		return client.Fetch(imap.UIDSetNum(uids...), &imap.FetchOptions{
 			UID: true, Envelope: true, Flags: true, InternalDate: true, RFC822Size: true,
-			BodySection: []*imap.FetchItemBodySection{section},
+			BodySection: []*imap.FetchItemBodySection{headerSection, section},
 		}).Collect()
 	})
 	if err != nil {
@@ -422,7 +429,7 @@ func fetchRemoteSummaries(ctx context.Context, conn net.Conn, client *imapclient
 		}
 		byUID[uid] = transport.RemoteMessageSummary{
 			UID: uid, Flags: flags, InternalDate: buffer.InternalDate.UTC(), RFC822Size: buffer.RFC822Size,
-			Envelope: convertEnvelope(buffer.Envelope), Snippet: normalizeRemoteSnippet(buffer.FindBodySection(section)),
+			Envelope: convertEnvelope(buffer.Envelope), Snippet: normalizeRemoteSnippet(buffer.FindBodySection(headerSection), buffer.FindBodySection(section)),
 		}
 	}
 	result := make([]transport.RemoteMessageSummary, 0, len(uids))
@@ -436,9 +443,14 @@ func fetchRemoteSummaries(ctx context.Context, conn net.Conn, client *imapclient
 	return result, nil
 }
 
-func normalizeRemoteSnippet(value []byte) string {
+func normalizeRemoteSnippet(header, value []byte) string {
 	text := strings.ToValidUTF8(string(value), "�")
-	text = extractRemoteSnippetPayload(text)
+	encoding, mediaType := snippetContentHeaders(string(header))
+	if strings.HasPrefix(mediaType, "multipart/") || mediaType == "" && encoding == "" {
+		text = extractRemoteSnippetPayload(text)
+	} else {
+		text = decodeSnippetBody(text, encoding, mediaType)
+	}
 	text = strings.Join(strings.Fields(text), " ")
 	const maxRunes = 320
 	runes := []rune(text)
@@ -476,8 +488,16 @@ func extractRemoteSnippetPayload(value string) string {
 	if boundary := strings.Index(body, "\n--"); boundary >= 0 {
 		body = body[:boundary]
 	}
-	encoding := ""
-	mediaType := ""
+	encoding, mediaType := snippetContentHeaders(headers)
+	return decodeSnippetBody(body, encoding, mediaType)
+}
+
+// snippetContentHeaders reads Content-Transfer-Encoding and Content-Type from
+// a header block, unfolding continuation lines.
+func snippetContentHeaders(headers string) (encoding, mediaType string) {
+	headers = strings.ReplaceAll(headers, "\r\n", "\n")
+	headers = strings.ReplaceAll(headers, "\n\t", " ")
+	headers = strings.ReplaceAll(headers, "\n ", " ")
 	for _, line := range strings.Split(headers, "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
@@ -490,10 +510,18 @@ func extractRemoteSnippetPayload(value string) string {
 			mediaType = strings.ToLower(strings.TrimSpace(value))
 		}
 	}
+	return encoding, mediaType
+}
+
+// decodeSnippetBody decodes a possibly truncated body prefix. Decoding is
+// lenient: a partial fetch can end mid-escape, and whatever decoded cleanly
+// before that point is kept.
+func decodeSnippetBody(body, encoding, mediaType string) string {
 	decoded := []byte(body)
 	switch encoding {
 	case "quoted-printable":
-		if value, err := io.ReadAll(io.LimitReader(quotedprintable.NewReader(strings.NewReader(body)), int64(remoteSnippetBytes))); err == nil {
+		value, _ := io.ReadAll(io.LimitReader(quotedprintable.NewReader(strings.NewReader(body)), int64(remoteSnippetBytes)))
+		if len(value) > 0 {
 			decoded = value
 		}
 	case "base64":

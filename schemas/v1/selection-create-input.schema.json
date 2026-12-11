@@ -63,6 +63,9 @@
         "subject": {
           "type": "string"
         },
+        "sync": {
+          "type": "boolean"
+        },
         "unflagged": {
           "type": "boolean"
         },

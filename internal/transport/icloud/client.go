@@ -23,6 +23,12 @@ const (
 	DefaultIMAPPort = "993"
 	DefaultSMTPHost = "smtp.mail.me.com"
 	DefaultSMTPPort = "587"
+
+	// DefaultBodyFetchWorkers bounds the parallel IMAP sessions one sync page
+	// uses for full message bodies. iCloud serves bodies at roughly one per
+	// second per session, so pages are latency-bound rather than
+	// bandwidth-bound.
+	DefaultBodyFetchWorkers = 6
 )
 
 type DialContextFunc func(context.Context, string, string) (net.Conn, error)
@@ -33,8 +39,11 @@ type Config struct {
 	SMTPHost     string
 	SMTPPort     string
 	StageTimeout time.Duration
-	TLSConfig    *tls.Config
-	DialContext  DialContextFunc
+	// BodyFetchWorkers is the number of IMAP sessions used to fetch full
+	// message bodies for one sync page.
+	BodyFetchWorkers int
+	TLSConfig        *tls.Config
+	DialContext      DialContextFunc
 }
 
 type Client struct {
@@ -57,6 +66,9 @@ func New(config Config) *Client {
 	}
 	if config.StageTimeout <= 0 {
 		config.StageTimeout = 10 * time.Second
+	}
+	if config.BodyFetchWorkers <= 0 {
+		config.BodyFetchWorkers = DefaultBodyFetchWorkers
 	}
 	dial := config.DialContext
 	if dial == nil {
@@ -293,6 +305,53 @@ func runValueWithDeadline[T any](ctx context.Context, conn net.Conn, timeout tim
 		_ = conn.Close()
 		<-result
 		return zero, context.DeadlineExceeded
+	}
+}
+
+// runValueWithIdleDeadline is runValueWithDeadline for long streaming
+// operations: the timeout bounds the silence between progress reports rather
+// than the whole operation. The caller's context still bounds the total time.
+func runValueWithIdleDeadline[T any](ctx context.Context, conn net.Conn, idle time.Duration, fn func(progress func()) (T, error)) (T, error) {
+	var zero T
+	type operationResult struct {
+		value T
+		err   error
+	}
+	result := make(chan operationResult, 1)
+	ticks := make(chan struct{}, 1)
+	progress := func() {
+		select {
+		case ticks <- struct{}{}:
+		default:
+		}
+	}
+	go func() {
+		value, err := fn(progress)
+		result <- operationResult{value: value, err: err}
+	}()
+	timer := time.NewTimer(idle)
+	defer timer.Stop()
+	for {
+		select {
+		case value := <-result:
+			return value.value, value.err
+		case <-ticks:
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(idle)
+		case <-ctx.Done():
+			_ = conn.Close()
+			<-result
+			return zero, ctx.Err()
+		case <-timer.C:
+			_ = conn.Close()
+			<-result
+			return zero, context.DeadlineExceeded
+		}
 	}
 }
 

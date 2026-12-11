@@ -205,6 +205,9 @@ type InboxFetchRequest struct {
 	TailOnlyBootstrap   bool
 	Limit               int
 	ReconcileUIDs       []uint32
+	// SkipUIDs are already cached above the forward frontier (by an earlier
+	// catch-up page or a hydration) and must not be fetched again.
+	SkipUIDs []uint32
 }
 
 type EnvelopeAddress struct {
@@ -242,14 +245,17 @@ type LocationState struct {
 }
 
 type InboxPage struct {
-	Mailbox          string           `json:"mailbox"`
-	UIDValidity      uint32           `json:"uid_validity"`
-	LastCommittedUID uint32           `json:"last_committed_uid"`
-	LastScannedUID   uint32           `json:"last_scanned_uid"`
-	MoreAvailable    bool             `json:"more_available"`
-	Bootstrap        bool             `json:"bootstrap"`
-	Messages         []FetchedMessage `json:"messages"`
-	LocationStates   []LocationState  `json:"location_states,omitempty"`
+	Mailbox          string `json:"mailbox"`
+	UIDValidity      uint32 `json:"uid_validity"`
+	LastCommittedUID uint32 `json:"last_committed_uid"`
+	LastScannedUID   uint32 `json:"last_scanned_uid"`
+	MoreAvailable    bool   `json:"more_available"`
+	// CatchUp marks a newest-first page fetched while the folder is more than
+	// one page behind. It caches messages without moving the forward frontier.
+	CatchUp        bool             `json:"catch_up,omitempty"`
+	Bootstrap      bool             `json:"bootstrap"`
+	Messages       []FetchedMessage `json:"messages"`
+	LocationStates []LocationState  `json:"location_states,omitempty"`
 }
 
 type UIDValidityError struct {

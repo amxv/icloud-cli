@@ -1,0 +1,73 @@
+.nh
+.TH "ICLOUD" "1" "Jan 1970" "icloud 0.1.0" "iCloud Mail CLI Manual"
+
+.SH NAME
+icloud-mail-code - Print the newest sign-in code or verification link from Inbox or Junk
+
+
+.SH SYNOPSIS
+\fBicloud mail code [flags]\fP
+
+
+.SH DESCRIPTION
+Search Inbox and Junk directly on iCloud (no sync needed) for the newest message since --since that
+contains a sign-in code or verification link, and print just that. With --wait, keep checking until one
+arrives. Junk is always included because verification mail often lands there.
+
+
+.SH OPTIONS
+\fB--from\fP=""
+	Only messages whose From or Reply-To contains this text
+
+.PP
+\fB-h\fP, \fB--help\fP[=false]
+	help for code
+
+.PP
+\fB--json\fP[=false]
+	Emit one stable JSON success envelope
+
+.PP
+\fB--since\fP=15m0s
+	How far back to look, for example 10m or 1h
+
+.PP
+\fB--subject\fP=""
+	Only messages whose subject contains this text
+
+.PP
+\fB--wait\fP=0s
+	Keep checking for up to this long when nothing matches yet, for example 2m
+
+
+.SH OPTIONS INHERITED FROM PARENT COMMANDS
+\fB--account\fP=""
+	Select an account by name, email, or stable ID
+
+.PP
+\fB--home\fP=""
+	Override the iCloud application data directory (otherwise ICLOUD_HOME or the platform default)
+
+.PP
+\fB--no-input\fP[=false]
+	Never prompt for interactive input
+
+.PP
+\fB--request-id\fP=""
+	Attach a stable request ID to structured output
+
+.PP
+\fB--timeout\fP=30s
+	Maximum normal command duration; watch applies it per provider/sync attempt
+
+
+.SH EXAMPLE
+.EX
+  icloud mail code
+  icloud mail code --from offstage --wait 2m
+  icloud mail code --from github.com --since 5m --json
+.EE
+
+
+.SH SEE ALSO
+\fBicloud-mail(1)\fP

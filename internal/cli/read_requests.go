@@ -93,6 +93,7 @@ type mailSearchReadJSONRequest struct {
 	Result             string `json:"result,omitempty"`
 	Remote             bool   `json:"remote,omitempty"`
 	AllFolders         bool   `json:"all_folders,omitempty"`
+	Sync               bool   `json:"sync,omitempty"`
 	Limit              int    `json:"limit,omitempty"`
 }
 
