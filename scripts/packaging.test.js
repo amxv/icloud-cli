@@ -64,6 +64,10 @@ test("project identity and fallback source use cmd/icloud", () => {
   assert.equal(path.basename(linux.destination), "icloud-bin");
   assert.match(linux.sourcePath, /cmd[\\/]icloud[\\/]main\.go$/);
 
+  for (const arch of ["arm64", "x64"]) {
+    assert.equal(createInstallPlan("darwin", arch).assetName, "icloud_darwin_arm64");
+  }
+
   const windows = createInstallPlan("win32", "arm64");
   assert.equal(windows.assetName, "icloud_windows_arm64.exe");
   assert.equal(path.basename(windows.destination), "icloud.exe");
@@ -81,7 +85,6 @@ test("release workflow preserves every native asset target", () => {
   assert.match(workflow, /CLI_BINARY: "icloud"/);
   assert.match(workflow, /CLI_ENTRYPOINT: "icloud"/);
   for (const target of [
-    "darwin amd64",
     "darwin arm64",
     "linux amd64",
     "linux arm64",
@@ -106,11 +109,10 @@ test("Makefile release output keeps both OS and architecture segments", () => {
   assert.match(makefile, /\$\$\{GOOS\}_\$\$\{GOARCH\}\$\$\{EXT\}/);
 });
 
-test("release metadata covers exactly the six native assets with matching checksums", () => {
+test("release metadata covers exactly the five native assets with matching checksums", () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "icloud-release-metadata-"));
   try {
     const targets = [
-      ["darwin", "amd64"],
       ["darwin", "arm64"],
       ["linux", "amd64"],
       ["linux", "arm64"],
@@ -124,9 +126,9 @@ test("release metadata covers exactly the six native assets with matching checks
     assert.equal(metadata.schema_version, 1);
     assert.equal(metadata.product, "icloud");
     assert.equal(metadata.version, "1.2.3");
-    assert.equal(metadata.assets.length, 6);
+    assert.equal(metadata.assets.length, 5);
     const checksums = parseChecksums(fs.readFileSync(path.join(directory, "checksums.txt"), "utf8"));
-    assert.equal(checksums.size, 6);
+    assert.equal(checksums.size, 5);
     for (const asset of metadata.assets) {
       const file = fs.readFileSync(path.join(directory, asset.name));
       const digest = crypto.createHash("sha256").update(file).digest("hex");

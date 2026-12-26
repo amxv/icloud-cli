@@ -27,7 +27,7 @@ help:
 	@echo "  make docs-check    - validate the Astro/ZueDocs site"
 	@echo "  make docs-build    - build the Astro/ZueDocs site"
 	@echo "  make build         - build local binary to dist/icloud"
-	@echo "  make build-all     - build release binaries for 6 target platforms"
+	@echo "  make build-all     - build release binaries for 5 target platforms"
 	@echo "  make install-local - install CLI to ~/.local/bin/icloud"
 	@echo "  make clean         - remove dist artifacts"
 	@echo "  make release-tag VERSION=x.y.z - create and push a tag for GitHub Actions"
@@ -69,7 +69,7 @@ build:
 
 build-all:
 	@mkdir -p $(DIST_DIR)
-	@for target in "darwin amd64" "darwin arm64" "linux amd64" "linux arm64" "windows amd64" "windows arm64"; do \
+	@for target in "darwin arm64" "linux amd64" "linux arm64" "windows amd64" "windows arm64"; do \
 		set -- $$target; \
 		GOOS=$$1; GOARCH=$$2; \
 		EXT=""; \

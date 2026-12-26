@@ -40,9 +40,16 @@ function buildLdflags(version) {
   return `-s -w -X ${modulePath}/internal/buildinfo.Version=${resolvedVersion}`;
 }
 
+// Node reports x64 when it runs under Rosetta, so ask for the chip itself.
+function isIntelMac(platform = process.platform, architecture = process.arch) {
+  return platform === "darwin" && architecture === "x64" &&
+    spawnSync("/usr/sbin/sysctl", ["-n", "hw.optional.arm64"], { encoding: "utf8" }).stdout?.trim() !== "1";
+}
+
 function createInstallPlan(platform = process.platform, architecture = process.arch) {
   const resolvedGoos = goosMap[platform];
-  const resolvedGoarch = goarchMap[architecture];
+  // x64 Node on a Mac is Rosetta: main() has already stopped on Intel.
+  const resolvedGoarch = platform === "darwin" && architecture === "x64" ? "arm64" : goarchMap[architecture];
   const installedBinaryName = platform === "win32" ? `${binaryBaseName}.exe` : `${binaryBaseName}-bin`;
   const destinationPath = path.join(binDir, installedBinaryName);
   const assetName = resolvedGoos && resolvedGoarch
@@ -60,6 +67,11 @@ function createInstallPlan(platform = process.platform, architecture = process.a
 }
 
 async function main() {
+  if (isIntelMac()) {
+    console.error(`${cliName} needs a Mac with Apple silicon.`);
+    process.exit(1);
+  }
+
   const plan = createInstallPlan();
   if (!plan.goos || !plan.goarch) {
     console.warn(`Unsupported platform/arch: ${process.platform}/${process.arch}`);
